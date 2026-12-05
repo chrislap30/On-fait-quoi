@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>On fait quoi ? — Bêta géolocalisation</title>
+<style>
+  /* Bêta simple, faite pour être lue sur téléphone. */
+  body { font-family: sans-serif; margin: 0; padding: 12px; background: #fafafa; color: #222; }
+  h1 { font-size: 20px; margin: 4px 0 2px; }
+  .sous-titre { color: #666; font-size: 14px; margin: 0 0 12px; }
+  .statut { background: #fff3cd; border: 1px solid #e6c87a; border-radius: 8px; padding: 10px; font-size: 15px; margin-bottom: 12px; }
+  .rayon { display: flex; gap: 8px; margin-bottom: 12px; }
+  .rayon button { flex: 1; padding: 12px 0; font-size: 16px; border-radius: 8px; border: 1px solid #999; background: #fff; }
+  .rayon button.choisi { background: #1a73e8; color: #fff; border-color: #1a73e8; }
+  .compteur { font-size: 16px; font-weight: bold; margin: 8px 0; }
+  .carte { background: #fff; border: 1px solid #ddd; border-radius: 10px; padding: 12px; margin-bottom: 10px; }
+  .carte h2 { font-size: 17px; margin: 0 0 4px; }
+  .carte .date { color: #1a73e8; font-weight: bold; font-size: 14px; }
+  .carte .ou { color: #555; font-size: 14px; margin-top: 4px; }
+  .carte .type { display: inline-block; background: #e8f0fe; color: #1a73e8; border-radius: 20px; padding: 2px 10px; font-size: 13px; margin-top: 6px; }
+  .chargement { text-align: center; color: #666; padding: 12px; font-size: 15px; }
+  .petit { font-size: 13px; color: #777; margin-top: 16px; }
+  .reessayer { margin-top: 8px; padding: 8px 12px; font-size: 14px; border-radius: 8px; border: 1px solid #999; background: #fff; }
+</style>
+</head>
+<body>
+<h1>On fait quoi ? — Bêta</h1>
+<p class="sous-titre">Test : géolocalisation + chargement par morceaux</p>
+
+<div class="statut" id="statut">Je demande votre position…</div>
+
+<div class="rayon">
+  <button data-rayon="20">20 km</button>
+  <button data-rayon="50">50 km</button>
+  <button data-rayon="70" class="choisi">70 km</button>
+</div>
+
+<p class="compteur" id="compteur"></p>
+<div id="liste"></div>
+<div class="chargement" id="chargement" style="display:none">Chargement des événements…</div>
+<button class="reessayer" id="reessayer">Réessayer ma position</button>
+
+<p class="petit">Comment ça marche dans cette bêta : la page ne contient aucun événement au départ.
+Votre position est demandée une seule fois à l'ouverture. Ensuite, seuls les petits
+fichiers des communes autour de vous sont téléchargés, et les événements s'affichent
+par petits paquets : 4 d'abord, puis 7, puis 10, puis la suite.</p>
+
+<script>
+// ---- Données fixes de la page (aucun événement ici) ----
+// Liste des communes : [nom, latitude, longitude, zone]
+// Les zones sont des petits carrés sur la carte. La page ne télécharge que
+// les fichiers des zones qui sont dans le rayon choisi.
+var COMMUNES = [["Aigues-Mortes",43.5661521,4.19154,"z174_11"],["Aimargues",43.6848937,4.2095434,"z174_12"],["Alleins",43.70439,5.16224,"z174_14"],["Alès",44.12129,4.0827,"z176_11"],["Anduze",44.05376,3.98674,"z176_11"],["Aniane",43.68856,3.59167,"z174_10"],["Aramon",43.89087,4.68105,"z175_13"],["Arles",43.6776223,4.6309653,"z174_13"],["Aubord",43.7576,4.31256,"z175_12"],["Aubussargues",44.00725,4.32529,"z176_12"],["Aumelas",43.6037,3.59878,"z174_10"],["Aureille",43.70716,4.94771,"z174_14"],["Avignon",43.95355,4.80647,"z175_13"],["Baillargues",43.66096,4.01331,"z174_11"],["Balaruc-le-Vieux",43.46032,3.68449,"z173_10"],["Balaruc-les-Bains",43.4445,3.67955,"z173_10"],["Barbentane",43.89861,4.74773,"z175_13"],["Barjac",44.30751,4.34646,"z177_12"],["Beaucaire",43.8085436,4.6392648,"z175_13"],["Beaulieu",43.7285,4.02217,"z174_11"],["Beauvoisin",43.7189318,4.3233989,"z174_12"],["Bellegarde",43.7577935,4.5158713,"z175_12"],["Bernis",43.7656043,4.2860742,"z175_12"],["Boisset-et-Gaujac",44.04944,4.02118,"z176_11"],["Boissières",43.7748,4.23378,"z175_12"],["Boucoiran-et-Nozières",43.99344,4.1784,"z175_11"],["Bouillargues",43.8007432,4.4248446,"z175_12"],["Boulbon",43.86162,4.69462,"z175_13"],["Branoux-les-Taillades",44.2196,3.99124,"z176_11"],["Caissargues",43.79615,4.37831,"z175_12"],["Calvisson",43.7853458,4.1900505,"z175_11"],["Candillargues",43.6202715,4.0685679,"z174_11"],["Carnon",43.546747,3.9795856,"z174_11"],["Castelnau-Valence",44.0081,4.25216,"z176_12"],["Castelnau-le-Lez",43.63932,3.91333,"z174_11"],["Castries",43.6779101,3.9868904,"z174_11"],["Caveirac",43.825366,4.2627261,"z175_12"],["Cendras",44.15568,4.05587,"z176_11"],["Châteaurenard",43.8820448,4.85568,"z175_13"],["Clapiers",43.65672,3.88686,"z174_11"],["Clarensac",43.8266904,4.2176541,"z175_12"],["Codognan",43.7292507,4.2213739,"z174_12"],["Conqueyrac",43.94659,3.90815,"z175_11"],["Cournonterral",43.55794,3.71889,"z174_10"],["Domazan",43.9287,4.6508,"z175_13"],["Euzet",44.07556,4.23446,"z176_12"],["Eygalières",43.76137,4.94935,"z175_14"],["Flaux",44.02057,4.5041,"z176_12"],["Fontvieille",43.7264844,4.707674,"z174_13"],["Fourques",43.692905,4.60931,"z174_13"],["Frontignan",43.44894,3.75309,"z173_10"],["Gagnières",44.3075,4.12964,"z177_11"],["Gallargues-le-Montueux",43.7221345,4.1743949,"z174_11"],["Gallician",43.6432053,4.2985398,"z174_12"],["Garrigues-Sainte-Eulalie",43.99109,4.30403,"z175_12"],["Gigean",43.50083,3.71085,"z174_10"],["Gignac",43.65229,3.5512,"z174_10"],["Grabels",43.64815,3.79707,"z174_10"],["Graveson",43.85168,4.77294,"z175_13"],["Générac",43.728112,4.3503498,"z174_12"],["Générargues",44.0816,3.98429,"z176_11"],["Jacou",43.66115,3.91077,"z174_11"],["Junas",43.7708,4.12269,"z175_11"],["Juvignac",43.61408,3.81016,"z174_10"],["L'Isle-sur-la-Sorgue",43.91854,5.05154,"z175_14"],["La Capelle-et-Masmolène",44.0435,4.52985,"z176_12"],["La Grand-Combe",44.21024,4.02942,"z176_11"],["La Grande-Motte",43.5602672,4.0860222,"z174_11"],["Lamanon",43.70159,5.08648,"z174_14"],["Langlade",43.8043,4.2506218,"z175_12"],["Lansargues",43.6508831,4.0727267,"z174_11"],["Lattes",43.5653993,3.9017114,"z174_11"],["Le Cailar",43.6739623,4.2360094,"z174_12"],["Le Crès",43.65006,3.93692,"z174_11"],["Le Grau-du-Roi",43.5360061,4.1371755,"z174_11"],["Le Pontet",43.96219,4.86026,"z175_13"],["Le Thor",43.92882,4.99458,"z175_14"],["Les Baux-de-Provence",43.74365,4.79503,"z174_13"],["Les Salles-du-Gardon",44.19692,4.04505,"z176_11"],["Loupian",43.44942,3.61476,"z173_10"],["Lunel",43.6745265,4.1348062,"z174_11"],["Lunel-Viel",43.67791,4.09022,"z174_11"],["Lézan",44.0137,4.05048,"z176_11"],["Manduel",43.8185561,4.4732242,"z175_12"],["Marsillargues",43.6650051,4.1792149,"z174_11"],["Mauguio",43.6154825,4.0098366,"z174_11"],["Meyrannes",44.27064,4.16847,"z177_11"],["Mialet",44.1111,3.94231,"z176_11"],["Milhaud",43.7896802,4.3084497,"z175_12"],["Molières-sur-Cèze",44.26077,4.15856,"z177_11"],["Mons",44.11492,4.17438,"z176_11"],["Montaren-et-Saint-Médiers",44.04506,4.38317,"z176_12"],["Montferrier-sur-Lez",43.66652,3.86134,"z174_11"],["Montpellier",43.61131,3.88994,"z174_11"],["Mornas",44.20113,4.7284,"z176_13"],["Mudaison",43.6493916,4.041147,"z174_11"],["Mus",43.741,4.20191,"z174_12"],["Mèze",43.4246,3.59884,"z173_10"],["Nages-et-Solorgues",43.7903598,4.2302293,"z175_12"],["Noves",43.87619,4.90121,"z175_14"],["Nîmes",43.8374249,4.3600687,"z175_12"],["Orange",44.13617,4.80861,"z176_13"],["Palavas-les-Flots",43.5278137,3.9315347,"z174_11"],["Pernes-les-Fontaines",43.99846,5.05926,"z175_14"],["Port Camargue",43.5230262,4.1412497,"z174_11"],["Port-Saint-Louis-du-Rhône",43.3880925,4.8033753,"z173_13"],["Prades-le-Lez",43.69788,3.86245,"z174_11"],["Pérols",43.5586003,3.9502006,"z174_11"],["Quissac",43.9104511,4.0011403,"z175_11"],["Remoulins",43.939394,4.568279,"z175_13"],["Ribaute-les-Tavernes",44.0384,4.08043,"z176_11"],["Rochefort-du-Gard",43.97384,4.69038,"z175_13"],["Rousson",44.19689,4.14644,"z176_11"],["Saint-Ambroix",44.26002,4.19978,"z177_11"],["Saint-Aunès",43.6394182,3.9637108,"z174_11"],["Saint-Bonnet-du-Gard",43.9285,4.54616,"z175_12"],["Saint-Christol-lez-Alès",44.0844,4.07425,"z176_11"],["Saint-Gilles",43.677007,4.4318488,"z174_12"],["Saint-Gély-du-Fesc",43.69139,3.80398,"z174_10"],["Saint-Hilaire-de-Brethmas",44.08075,4.12615,"z176_11"],["Saint-Hippolyte-du-Fort",43.96436,3.85644,"z175_11"],["Saint-Jean-de-Maruéjols-et-Avéjan",44.25751,4.29245,"z177_12"],["Saint-Jean-de-Valériscle",44.23198,4.14296,"z176_11"],["Saint-Jean-de-Védas",43.57518,3.82642,"z174_10"],["Saint-Jean-du-Gard",44.10642,3.88647,"z176_11"],["Saint-Jean-du-Pin",44.1168,4.05387,"z176_11"],["Saint-Julien-de-Cassagnas",44.2116,4.19898,"z176_11"],["Saint-Just",43.6565839,4.114612,"z174_11"],["Saint-Martin-de-Valgalgues",44.1620752,4.0832219,"z176_11"],["Saint-Mathieu-de-Tréviers",43.76941,3.86446,"z175_11"],["Saint-Maurice-de-Cazevieille",44.0333,4.23309,"z176_12"],["Saint-Maximin",43.99337,4.45075,"z175_12"],["Saint-Paul-la-Coste",44.14919,3.96918,"z176_11"],["Saint-Privat-des-Vieux",44.1421,4.12863,"z176_11"],["Saint-Rémy-de-Provence",43.78858,4.83175,"z175_13"],["Sainte-Cécile-d'Andorge",44.25192,3.97602,"z177_11"],["Saintes-Maries-de-la-Mer",43.4515922,4.4277202,"z173_12"],["Salindres",44.16704,4.15946,"z176_11"],["Sanilhac-Sagriès",43.9583818,4.4216238,"z175_12"],["Saturargues",43.7223794,4.1131937,"z174_11"],["Sauve",43.94069,3.95131,"z175_11"],["Sommières",43.7831093,4.0904546,"z175_11"],["Souvignargues",43.8147762,4.1229313,"z175_11"],["Sussargues",43.71316,4.00397,"z174_11"],["Sète",43.399,3.69617,"z173_10"],["Sénas",43.74467,5.07862,"z174_14"],["Sérignan-du-Comtat",44.1893,4.84457,"z176_13"],["Tarascon",43.8053654,4.6585115,"z175_13"],["Thoiras",44.06511,3.92738,"z176_11"],["Uchaud",43.7572,4.26861,"z175_12"],["Uzès",44.0121279,4.4196718,"z176_12"],["Vauvert",43.6924382,4.2754772,"z174_12"],["Velleron",43.95628,5.02922,"z175_14"],["Vendargues",43.6568263,3.9687448,"z174_11"],["Vergèze",43.7426569,4.2204128,"z174_12"],["Vers-Pont-du-Gard",43.9669381,4.5247349,"z175_12"],["Vestric-et-Candiac",43.7407512,4.2598913,"z174_12"],["Vic-la-Gardiole",43.48692,3.79616,"z173_10"],["Villeneuve-lès-Maguelone",43.53385,3.86086,"z174_11"],["Villetelle",43.7338488,4.1397139,"z174_11"],["Villeveyrac",43.50172,3.6075,"z174_10"],["Villevieille",43.7889466,4.0965415,"z175_11"],["Vézénobres",44.05286,4.1363,"z176_11"],["Vauvert (Gallician)",43.6924382,4.2754772,"z174_12"]];
+
+// Adresse de chaque fichier de zone (un fichier = les événements d'un carré).
+var ZONES = {"z173_10":"data/z173_10.json","z173_12":"data/z173_12.json","z173_13":"data/z173_13.json","z174_10":"data/z174_10.json","z174_11":"data/z174_11.json","z174_12":"data/z174_12.json","z174_13":"data/z174_13.json","z174_14":"data/z174_14.json","z175_11":"data/z175_11.json","z175_12":"data/z175_12.json","z175_13":"data/z175_13.json","z175_14":"data/z175_14.json","z176_11":"data/z176_11.json","z176_12":"data/z176_12.json","z176_13":"data/z176_13.json","z177_11":"data/z177_11.json","z177_12":"data/z177_12.json"};
+
+// Point de repli si la position n'est pas partagée : Beauvoisin.
+var BEAUVOISIN = { lat: 43.7189318, lon: 4.3233989 };
+
+// ---- État ----
+var position = null;      // {lat, lon} de la personne (ou Beauvoisin en repli)
+var rayonKm = 70;         // rayon choisi
+var cacheZones = {};      // fichiers de zone déjà téléchargés
+var aAfficher = [];       // événements trouvés, pas encore affichés (triés par date)
+var totalTrouve = 0;      // événements trouvés autour de vous (tous paquets confondus)
+var affiches = 0;         // événements déjà affichés
+var paquet = 0;           // numéro du paquet en cours (0 -> 4, puis 3, puis 3, puis 10...)
+var minuteur = null;      // minuteur de l'affichage par paquets
+var chargement = 0;       // nombre de fichiers de zone en cours de téléchargement
+
+function $(id) { return document.getElementById(id); }
+
+// Distance en km entre deux points (formule de Haversine).
+function distanceKm(lat1, lon1, lat2, lon2) {
+  var R = 6371;
+  var dLat = (lat2 - lat1) * Math.PI / 180;
+  var dLon = (lon2 - lon1) * Math.PI / 180;
+  var a = Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+          Math.cos(lat1 * Math.PI / 180) * Math.cos(lat2 * Math.PI / 180) *
+          Math.sin(dLon / 2) * Math.sin(dLon / 2);
+  return 2 * R * Math.asin(Math.sqrt(a));
+}
+
+function majCompteur() {
+  if (totalTrouve === 0 && chargement === 0) {
+    $('compteur').textContent = 'Aucun événement autour de vous dans ce rayon.';
+  } else {
+    $('compteur').textContent = affiches + ' affichés sur ' + totalTrouve +
+      ' événements autour de vous (à moins de ' + rayonKm + ' km)';
+  }
+  $('chargement').style.display = (chargement > 0 || aAfficher.length > 0) ? 'block' : 'none';
+}
+
+// Affiche le prochain paquet d'événements (4, puis 7 au total, puis 10, puis +10).
+function afficherPaquet() {
+  if (aAfficher.length === 0) { minuteur = null; majCompteur(); return; }
+  var taille = paquet === 0 ? 4 : (paquet <= 2 ? 3 : 10);
+  paquet++;
+  var bout = aAfficher.splice(0, taille);
+  var liste = $('liste');
+  bout.forEach(function (ev) {
+    var carte = document.createElement('div');
+    carte.className = 'carte';
+    var titre = document.createElement('h2');
+    titre.textContent = ev.t;
+    var date = document.createElement('div');
+    date.className = 'date';
+    date.textContent = ev.l + (ev.h ? ' · ' + ev.h : '');
+    var ou = document.createElement('div');
+    ou.className = 'ou';
+    ou.textContent = ev.c + ' · à ' + Math.round(ev.km) + ' km' + (ev.p ? ' · ' + ev.p : '');
+    var type = document.createElement('span');
+    type.className = 'type';
+    type.textContent = ev.y;
+    carte.appendChild(titre);
+    carte.appendChild(date);
+    carte.appendChild(ou);
+    carte.appendChild(type);
+    liste.appendChild(carte);
+    affiches++;
+  });
+  majCompteur();
+  if (aAfficher.length > 0) {
+    minuteur = setTimeout(afficherPaquet, 350);
+  } else {
+    minuteur = null;
+    majCompteur();
+  }
+}
+
+function lancerAffichage() {
+  if (minuteur === null && aAfficher.length > 0) {
+    minuteur = setTimeout(afficherPaquet, 100);
+  }
+}
+
+// Télécharge les fichiers des zones autour de la position, puis affiche par paquets.
+function chargerAutour() {
+  // 1. Quelles communes sont dans le rayon ?
+  var communesProches = [];
+  COMMUNES.forEach(function (c) {
+    var d = distanceKm(position.lat, position.lon, c[1], c[2]);
+    if (d <= rayonKm) communesProches.push({ nom: c[0], zone: c[3], dist: d });
+  });
+  // 2. Quelles zones faut-il télécharger ?
+  var zonesVoulues = [];
+  communesProches.forEach(function (c) {
+    if (zonesVoulues.indexOf(c.zone) === -1) zonesVoulues.push(c.zone);
+  });
+  // Communes par zone, pour ne garder que les événements dans le rayon.
+  var communesParZone = {};
+  communesProches.forEach(function (c) {
+    (communesParZone[c.zone] = communesParZone[c.zone] || {})[c.nom] = c.dist;
+  });
+  // 3. On repart de zéro pour l'affichage.
+  $('liste').innerHTML = '';
+  aAfficher = []; totalTrouve = 0; affiches = 0; paquet = 0;
+  if (minuteur) { clearTimeout(minuteur); minuteur = null; }
+  majCompteur();
+  $('chargement').style.display = 'block';
+  // 4. On télécharge chaque zone voulue, une par une, dans l'ordre.
+  var i = 0;
+  function zoneSuivante() {
+    if (i >= zonesVoulues.length) { chargement = 0; majCompteur(); return; }
+    var zone = zonesVoulues[i++];
+    if (cacheZones[zone]) {
+      ajouterEvenements(cacheZones[zone], communesParZone[zone]);
+      zoneSuivante();
+      return;
+    }
+    chargement++;
+    majCompteur();
+    fetch(ZONES[zone]).then(function (r) { return r.json(); }).then(function (evs) {
+      chargement--;
+      cacheZones[zone] = evs;
+      ajouterEvenements(evs, communesParZone[zone]);
+      zoneSuivante();
+    }).catch(function () {
+      chargement--;
+      $('statut').textContent = 'Un morceau n\'a pas pu se charger, on continue avec le reste.';
+      zoneSuivante();
+    });
+  }
+  function ajouterEvenements(evs, communesOk) {
+    evs.forEach(function (ev) {
+      if (communesOk[ev.c] === undefined) return; // commune hors rayon
+      var copie = { t: ev.t, l: ev.l, h: ev.h, c: ev.c, p: ev.p, y: ev.y,
+                    km: communesOk[ev.c], d: ev.d };
+      aAfficher.push(copie);
+      totalTrouve++;
+    });
+    // On trie par date : les plus proches d'abord.
+    aAfficher.sort(function (a, b) { return a.d < b.d ? -1 : (a.d > b.d ? 1 : 0); });
+    majCompteur();
+    lancerAffichage();
+  }
+  zoneSuivante();
+}
+
+// ---- Géolocalisation : demandée UNE seule fois à l'ouverture. ----
+function demanderPosition() {
+  $('statut').textContent = 'Je demande votre position…';
+  if (!navigator.geolocation) {
+    position = BEAUVOISIN;
+    $('statut').textContent = 'Ce téléphone ne donne pas sa position : j\'utilise Beauvoisin comme point de départ.';
+    chargerAutour();
+    return;
+  }
+  navigator.geolocation.getCurrentPosition(function (pos) {
+    position = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+    $('statut').textContent = 'Position trouvée. Voici les événements autour de vous.';
+    chargerAutour();
+  }, function () {
+    position = BEAUVOISIN;
+    $('statut').textContent = 'Position non partagée : j\'utilise Beauvoisin comme point de départ.';
+    chargerAutour();
+  }, { timeout: 10000, maximumAge: 60000 });
+}
+
+document.querySelectorAll('.rayon button').forEach(function (b) {
+  b.addEventListener('click', function () {
+    document.querySelectorAll('.rayon button').forEach(function (x) { x.classList.remove('choisi'); });
+    b.classList.add('choisi');
+    rayonKm = parseInt(b.getAttribute('data-rayon'), 10);
+    if (position) chargerAutour();
+  });
+});
+$('reessayer').addEventListener('click', demanderPosition);
+
+demanderPosition();
+</script>
+</body>
+</html>
