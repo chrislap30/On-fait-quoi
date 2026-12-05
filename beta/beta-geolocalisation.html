@@ -30,6 +30,9 @@
   .suggestions button:last-child { border-bottom: none; }
   .suggestions button.actif { background: #e8f0fe; }
   #changer-ville { margin-bottom: 12px; }
+  .hors-zone { background: #fff; border: 2px solid #1a73e8; border-radius: 10px; padding: 16px; margin-bottom: 12px; }
+  .hors-zone-titre { font-size: 19px; font-weight: bold; margin-bottom: 8px; }
+  .hors-zone-texte { font-size: 15px; color: #444; }
 </style>
 </head>
 <body>
@@ -52,6 +55,7 @@
 </div>
 
 <p class="compteur" id="compteur"></p>
+<div class="hors-zone" id="hors-zone" style="display:none"></div>
 <div id="liste"></div>
 <div class="chargement" id="chargement" style="display:none">Chargement des événements…</div>
 <button class="reessayer" id="reessayer">Réessayer ma position</button>
@@ -85,6 +89,7 @@ var affiches = 0;         // événements déjà affichés
 var paquet = 0;           // numéro du paquet en cours (0 -> 4, puis 3, puis 3, puis 10...)
 var minuteur = null;      // minuteur de l'affichage par paquets
 var chargement = 0;       // nombre de fichiers de zone en cours de téléchargement
+var rechercheTerminee = false; // vrai quand le chargement autour de la position est fini
 
 function $(id) { return document.getElementById(id); }
 
@@ -100,11 +105,31 @@ function distanceKm(lat1, lon1, lat2, lon2) {
 }
 
 function majCompteur() {
-  if (totalTrouve === 0 && chargement === 0) {
-    $('compteur').textContent = 'Aucun événement autour de vous dans ce rayon.';
+  var bloc = $('hors-zone');
+  if (totalTrouve === 0 && chargement === 0 && rechercheTerminee) {
+    // Rien trouvé : on l'explique en gros, avec le nom de la ville si on en a une.
+    var endroit = villeChoisie ? 'autour de ' + villeChoisie : 'autour de vous';
+    bloc.innerHTML = '';
+    var titre = document.createElement('div');
+    titre.className = 'hors-zone-titre';
+    titre.textContent = 'Aucun événement ' + endroit + ' dans cette bêta.';
+    var texte = document.createElement('div');
+    texte.className = 'hors-zone-texte';
+    texte.textContent = 'Pour l\'instant, cette bêta ne connaît que les événements autour de Beauvoisin. ' +
+      (villeChoisie ? 'Quand la version France sera là, taper ' + villeChoisie + ' chargera juste les événements autour de ' + villeChoisie + ', pas toute la France.'
+                    : 'Quand la version France sera là, taper une ville chargera juste les événements autour de cette ville, pas toute la France.');
+    bloc.appendChild(titre);
+    bloc.appendChild(texte);
+    bloc.style.display = 'block';
+    $('compteur').textContent = '';
   } else {
-    $('compteur').textContent = affiches + ' affichés sur ' + totalTrouve +
-      ' événements autour de vous (à moins de ' + rayonKm + ' km)';
+    bloc.style.display = 'none';
+    if (totalTrouve === 0 && chargement === 0) {
+      $('compteur').textContent = 'Aucun événement autour de vous dans ce rayon.';
+    } else {
+      $('compteur').textContent = affiches + ' affichés sur ' + totalTrouve +
+        ' événements autour de vous (à moins de ' + rayonKm + ' km)';
+    }
   }
   $('chargement').style.display = (chargement > 0 || aAfficher.length > 0) ? 'block' : 'none';
 }
@@ -173,13 +198,14 @@ function chargerAutour() {
   // 3. On repart de zéro pour l'affichage.
   $('liste').innerHTML = '';
   aAfficher = []; totalTrouve = 0; affiches = 0; paquet = 0;
+  rechercheTerminee = false;
   if (minuteur) { clearTimeout(minuteur); minuteur = null; }
   majCompteur();
   $('chargement').style.display = 'block';
   // 4. On télécharge chaque zone voulue, une par une, dans l'ordre.
   var i = 0;
   function zoneSuivante() {
-    if (i >= zonesVoulues.length) { chargement = 0; majCompteur(); return; }
+    if (i >= zonesVoulues.length) { chargement = 0; rechercheTerminee = true; majCompteur(); return; }
     var zone = zonesVoulues[i++];
     if (cacheZones[zone]) {
       ajouterEvenements(cacheZones[zone], communesParZone[zone]);
