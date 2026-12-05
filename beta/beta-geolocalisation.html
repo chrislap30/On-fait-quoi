@@ -82,7 +82,7 @@ var BEAUVOISIN = { lat: 43.7189318, lon: 4.3233989 };
 // ---- État ----
 var position = null;      // {lat, lon} de la personne (ou Beauvoisin en repli)
 var rayonKm = 70;         // rayon choisi
-var cacheZones = {};      // fichiers de zone déjà téléchargés
+var cacheZones = {};      // fichiers de zone déjà téléchargés (vidé à chaque nouvelle ville ou position, gardé quand on change juste le rayon)
 var aAfficher = [];       // événements trouvés, pas encore affichés (triés par date)
 var totalTrouve = 0;      // événements trouvés autour de vous (tous paquets confondus)
 var affiches = 0;         // événements déjà affichés
@@ -309,6 +309,7 @@ function choisirVille(s) {
   cacherBlocVille();
   villeChoisie = s.nom;
   position = { lat: s.lat, lon: s.lon };
+  cacheZones = {}; // nouvelle ville : on vide tout (liste et fichiers déjà téléchargés) et on recommence
   $('statut').textContent = 'Vous êtes à ' + s.nom + '. Voici les événements autour de cette ville.';
   chargerAutour();
 }
@@ -330,6 +331,7 @@ function demanderPosition() {
   if (!navigator.geolocation) {
     position = BEAUVOISIN;
     villeChoisie = null;
+    cacheZones = {}; // nouvelle position : on vide tout et on recommence
     $('statut').textContent = 'Ce téléphone ne donne pas sa position : j\'utilise Beauvoisin comme point de départ.';
     montrerBlocVille();
     chargerAutour();
@@ -338,12 +340,14 @@ function demanderPosition() {
   navigator.geolocation.getCurrentPosition(function (pos) {
     position = { lat: pos.coords.latitude, lon: pos.coords.longitude };
     villeChoisie = null;
+    cacheZones = {}; // nouvelle position : on vide tout et on recommence
     $('statut').textContent = 'Position trouvée. Voici les événements autour de vous.';
     cacherBlocVille();
     chargerAutour();
   }, function () {
     position = BEAUVOISIN;
     villeChoisie = null;
+    cacheZones = {}; // nouvelle position : on vide tout et on recommence
     $('statut').textContent = 'Position non partagée : j\'utilise Beauvoisin comme point de départ.';
     montrerBlocVille();
     chargerAutour();
