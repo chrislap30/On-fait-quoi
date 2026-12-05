@@ -22,6 +22,14 @@
   .chargement { text-align: center; color: #666; padding: 12px; font-size: 15px; }
   .petit { font-size: 13px; color: #777; margin-top: 16px; }
   .reessayer { margin-top: 8px; padding: 8px 12px; font-size: 14px; border-radius: 8px; border: 1px solid #999; background: #fff; }
+  .ville-bloc { margin-bottom: 12px; }
+  .ville-bloc label { font-size: 15px; }
+  #ville { width: 100%; padding: 12px; font-size: 16px; border-radius: 8px; border: 1px solid #999; box-sizing: border-box; margin-top: 4px; }
+  .suggestions { background: #fff; border: 1px solid #999; border-top: none; border-radius: 0 0 8px 8px; max-height: 260px; overflow-y: auto; }
+  .suggestions button { display: block; width: 100%; text-align: left; padding: 12px; font-size: 16px; background: #fff; border: none; border-bottom: 1px solid #eee; }
+  .suggestions button:last-child { border-bottom: none; }
+  .suggestions button.actif { background: #e8f0fe; }
+  #changer-ville { margin-bottom: 12px; }
 </style>
 </head>
 <body>
@@ -29,6 +37,13 @@
 <p class="sous-titre">Test : géolocalisation + chargement par morceaux</p>
 
 <div class="statut" id="statut">Je demande votre position…</div>
+
+<div class="ville-bloc" id="ville-bloc" style="display:none">
+  <label for="ville">Entrez une ville :</label>
+  <input id="ville" type="text" placeholder="Ex : Nîmes, Montpellier…" autocomplete="off">
+  <div class="suggestions" id="suggestions" style="display:none"></div>
+</div>
+<button class="reessayer" id="changer-ville" style="display:none">Changer de ville</button>
 
 <div class="rayon">
   <button data-rayon="20">20 km</button>
@@ -44,7 +59,8 @@
 <p class="petit">Comment ça marche dans cette bêta : la page ne contient aucun événement au départ.
 Votre position est demandée une seule fois à l'ouverture. Ensuite, seuls les petits
 fichiers des communes autour de vous sont téléchargés, et les événements s'affichent
-par petits paquets : 4 d'abord, puis 7, puis 10, puis la suite.</p>
+par petits paquets : 4 d'abord, puis 7, puis 10, puis la suite. Si vous ne partagez
+pas votre position, tapez une ville : des suggestions apparaissent pendant que vous tapez.</p>
 
 <script>
 // ---- Données fixes de la page (aucun événement ici) ----
@@ -199,22 +215,111 @@ function chargerAutour() {
   zoneSuivante();
 }
 
+// ---- Choisir une ville quand la position n'est pas partagée ----
+// Les suggestions viennent de l'API officielle française api-adresse.data.gouv.fr
+// (gratuite, sans clé : toutes les villes de France). Si elle ne répond pas
+// (pas de réseau), on propose les communes de l'appli.
+var villeChoisie = null;   // nom de la ville choisie, si l'utilisateur en a tapé une
+var delaiSaisie = null;    // minuteur du délai de frappe (300 ms)
+var sugActif = -1;         // suggestion surlignée au clavier (-1 = aucune)
+
+function sansAccents(s) {
+  return s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+}
+
+// Suggestions de repli : les communes de l'appli (nom + coordonnées).
+function suggestionsLocales(texte) {
+  var q = sansAccents(texte);
+  var trouvees = [];
+  COMMUNES.forEach(function (c) {
+    if (trouvees.length >= 8) return;
+    if (sansAccents(c[0]).indexOf(q) !== -1) trouvees.push({ nom: c[0], lat: c[1], lon: c[2] });
+  });
+  return trouvees;
+}
+
+function afficherSuggestions(liste) {
+  var boite = $('suggestions');
+  boite.innerHTML = '';
+  sugActif = -1;
+  if (!liste || liste.length === 0) { boite.style.display = 'none'; return; }
+  liste.forEach(function (s) {
+    var b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = s.nom + (s.detail ? ' (' + s.detail + ')' : '');
+    b.addEventListener('click', function () { choisirVille(s); });
+    boite.appendChild(b);
+  });
+  boite.style.display = 'block';
+}
+
+function surlignerSuggestion(boutons) {
+  boutons.forEach(function (b, i) { b.classList.toggle('actif', i === sugActif); });
+}
+
+// Cherche des villes pendant la frappe (300 ms après la dernière touche,
+// seulement à partir de 2 caractères).
+function chercherVille(texte) {
+  if (texte.length < 2) { afficherSuggestions([]); return; }
+  fetch('https://api-adresse.data.gouv.fr/search/?q=' + encodeURIComponent(texte) + '&type=municipality&limit=8')
+    .then(function (r) { return r.json(); })
+    .then(function (donnees) {
+      var liste = (donnees.features || []).map(function (f) {
+        return { nom: f.properties.name, detail: f.properties.postcode,
+                 lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] };
+      });
+      afficherSuggestions(liste);
+    })
+    .catch(function () {
+      // Pas de réseau : on propose les communes de l'appli.
+      afficherSuggestions(suggestionsLocales(texte));
+    });
+}
+
+// La ville choisie devient le point de départ, comme la position GPS.
+function choisirVille(s) {
+  $('ville').value = s.nom;
+  afficherSuggestions([]);
+  cacherBlocVille();
+  villeChoisie = s.nom;
+  position = { lat: s.lat, lon: s.lon };
+  $('statut').textContent = 'Vous êtes à ' + s.nom + '. Voici les événements autour de cette ville.';
+  chargerAutour();
+}
+
+function montrerBlocVille() {
+  $('ville-bloc').style.display = 'block';
+  $('changer-ville').style.display = 'none';
+  $('ville').focus();
+}
+
+function cacherBlocVille() {
+  $('ville-bloc').style.display = 'none';
+  $('changer-ville').style.display = 'inline-block';
+}
+
 // ---- Géolocalisation : demandée UNE seule fois à l'ouverture. ----
 function demanderPosition() {
   $('statut').textContent = 'Je demande votre position…';
   if (!navigator.geolocation) {
     position = BEAUVOISIN;
+    villeChoisie = null;
     $('statut').textContent = 'Ce téléphone ne donne pas sa position : j\'utilise Beauvoisin comme point de départ.';
+    montrerBlocVille();
     chargerAutour();
     return;
   }
   navigator.geolocation.getCurrentPosition(function (pos) {
     position = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+    villeChoisie = null;
     $('statut').textContent = 'Position trouvée. Voici les événements autour de vous.';
+    cacherBlocVille();
     chargerAutour();
   }, function () {
     position = BEAUVOISIN;
+    villeChoisie = null;
     $('statut').textContent = 'Position non partagée : j\'utilise Beauvoisin comme point de départ.';
+    montrerBlocVille();
     chargerAutour();
   }, { timeout: 10000, maximumAge: 60000 });
 }
@@ -228,6 +333,32 @@ document.querySelectorAll('.rayon button').forEach(function (b) {
   });
 });
 $('reessayer').addEventListener('click', demanderPosition);
+$('changer-ville').addEventListener('click', montrerBlocVille);
+$('ville').addEventListener('input', function () {
+  if (delaiSaisie) clearTimeout(delaiSaisie);
+  var texte = $('ville').value.trim();
+  delaiSaisie = setTimeout(function () { chercherVille(texte); }, 300);
+});
+$('ville').addEventListener('keydown', function (e) {
+  var boutons = $('suggestions').querySelectorAll('button');
+  if (e.key === 'ArrowDown' && boutons.length) {
+    e.preventDefault();
+    sugActif = (sugActif + 1) % boutons.length;
+    surlignerSuggestion(boutons);
+  } else if (e.key === 'ArrowUp' && boutons.length) {
+    e.preventDefault();
+    sugActif = (sugActif - 1 + boutons.length) % boutons.length;
+    surlignerSuggestion(boutons);
+  } else if (e.key === 'Enter' && sugActif >= 0 && boutons[sugActif]) {
+    e.preventDefault();
+    boutons[sugActif].click();
+  } else if (e.key === 'Escape') {
+    afficherSuggestions([]);
+  }
+});
+document.addEventListener('click', function (e) {
+  if (!$('ville-bloc').contains(e.target)) afficherSuggestions([]);
+});
 
 demanderPosition();
 </script>
